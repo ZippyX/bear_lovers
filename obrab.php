@@ -7,16 +7,35 @@ echo "</pre>";
 // exit; // раскомментируйте, чтобы остановить выполнение здесь
 ?>
 
-
 <?php
+// ================= НАСТРОЙКИ ПОДКЛЮЧЕНИЯ К БД =================
+$db_config = [
+    'host'     => 'localhost',
+    'dbname'   => 'vote_database',
+    'username' => 'root',        // 👈 Ваш логин
+    'password' => '',            // 👈 Ваш пароль
+    'charset'  => 'utf8mb4',
+];
+
+$dsn = "mysql:host={$db_config['host']};dbname={$db_config['dbname']};charset={$db_config['charset']}";
+$options = [
+    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    PDO::ATTR_EMULATE_PREPARES   => false,
+];
+
 // Создание таблиц (аналог CreateTables)
 function CreateTables(PDO $db): void {
-    $db->exec("CREATE TABLE IF NOT EXISTS Votes (ID INTEGER PRIMARY KEY AUTOINCREMENT)");
+    $db->exec("CREATE TABLE IF NOT EXISTS Votes (
+        ID INT AUTO_INCREMENT PRIMARY KEY
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    
     $db->exec("CREATE TABLE IF NOT EXISTS Items (
-        ID INTEGER PRIMARY KEY AUTOINCREMENT,
-        Title TEXT NOT NULL,
-        Votes_ID INTEGER NOT NULL
-    )");
+        ID INT AUTO_INCREMENT PRIMARY KEY,
+        Title VARCHAR(255) NOT NULL,
+        Votes_ID INT NOT NULL,
+        FOREIGN KEY (Votes_ID) REFERENCES Votes(ID) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 }
 
 // Генерация графика в base64 (аналог MakePlot_b64)
@@ -32,8 +51,7 @@ function MakePlot_b64(array $data_x, array $data_y): string {
     imagefill($im, 0, 0, $bg);
 
     if (empty($data_x)) {
-        // Конвертируем текст из UTF-8 в Windows-1251
-        $text = iconv('UTF-8', 'WINDOWS-1251', 'no data');
+        $text = iconv('UTF-8', 'WINDOWS-1251//IGNORE', 'no data');
         imagestring($im, 4, $width/2 - 60, $height/2 - 10, $text, $txt);
         ob_start(); imagepng($im); imagedestroy($im);
         return "data:image/png;base64," . base64_encode(ob_get_clean());
@@ -53,18 +71,14 @@ function MakePlot_b64(array $data_x, array $data_y): string {
         imagefilledrectangle($im, $x1, $y1, $x2, $y2, $bar);
         imagerectangle($im, $x1, $y1, $x2, $y2, $txt);
 
-        // Конвертируем подписи из UTF-8 в Windows-1251
         $label = iconv('UTF-8', 'WINDOWS-1251//IGNORE', $data_x[$i]);
         imagestring($im, 2, $x1, $y2 + 5, $label, $txt);
-        
-        // Значение над столбцом
         imagestring($im, 2, $x1 + ($x2 - $x1)/2 - 4, $y1 - 15, (string)$data_y[$i], $txt);
     }
 
-    // Заголовки тоже конвертируем
-    $title = iconv('UTF-8', 'WINDOWS-1251', 'Linux in action');
-    $yLabel = iconv('UTF-8', 'WINDOWS-1251', 'Y-disto population');
-    $xLabel = iconv('UTF-8', 'WINDOWS-1251', 'X-disto name');
+    $title = iconv('UTF-8', 'WINDOWS-1251//IGNORE', 'Linux in action');
+    $yLabel = iconv('UTF-8', 'WINDOWS-1251//IGNORE', 'Y-disto population');
+    $xLabel = iconv('UTF-8', 'WINDOWS-1251//IGNORE', 'X-disto name');
     
     imagestring($im, 4, $width/2 - 60, 10, $title, $txt);
     imagestring($im, 3, 5, $height/2, $yLabel, $txt);
@@ -80,8 +94,7 @@ function MakePlot_b64(array $data_x, array $data_y): string {
 
 // ================= ИНИЦИАЛИЗАЦИЯ =================
 try {
-    $db = new PDO('sqlite:vote_database.db');
-    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $db = new PDO($dsn, $db_config['username'], $db_config['password'], $options);
     CreateTables($db);
 } catch (PDOException $e) {
     die("Ошибка соединения с базой данных: " . $e->getMessage());
@@ -92,13 +105,12 @@ $sorta = isset($_GET['ptype']) ? $_GET['ptype'] : [];
 $s = "Ваш выбор";
 
 if (!empty($sorta)) {
-    // В оригинале Python s перезаписывается на каждом шаге цикла, оставляя последний элемент
     $s = end($sorta) . "i";
 
     $db->beginTransaction();
     try {
         // 1. Добавляем голос
-        $db->exec("INSERT INTO Votes DEFAULT VALUES");
+        $db->exec("INSERT INTO Votes () VALUES ()"); // MySQL требует пустые скобки
         $votes_id = $db->lastInsertId();
 
         // 2. Добавляем выбранные дистрибутивы
@@ -115,7 +127,7 @@ if (!empty($sorta)) {
 
 // 3. Получаем агрегированные данные
 $stmt = $db->query("SELECT Title, COUNT(Votes_ID) AS CountID FROM Items GROUP BY Title");
-$result = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$result = $stmt->fetchAll();
 
 $x = []; $y = [];
 foreach ($result as $row) {
